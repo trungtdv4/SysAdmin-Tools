@@ -1,5 +1,5 @@
 # Module: Install your App.ps1
-# Description: Smart Package Installer with Sub-Folder Roman Numeral Sub-Menus & Manual ID Fallback
+# Description: Smart Package Installer with Sub-Folder Roman Numeral Sub-Menus
 # Author     : Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.
 
 # Fix Working Directory Context to script's own directory
@@ -60,7 +60,7 @@ function ConvertTo-RomanNumeral {
 }
 
 # ------------------------------------------------------------------------------
-# HELPER 1: EXECUTE DIRECT WINGET INSTALL BY MANUAL ID (OPTION Y)
+# HELPER 1: EXECUTE DIRECT WINGET INSTALL BY MANUAL ID (OPTION N2)
 # ------------------------------------------------------------------------------
 function Invoke-WinGetManualIdInstall {
     Clear-Host
@@ -111,7 +111,7 @@ function Invoke-WinGetManualIdInstall {
 }
 
 # ------------------------------------------------------------------------------
-# HELPER 2: ONLINE SEARCH & INSTALL (OPTION Z)
+# HELPER 2: ONLINE SEARCH & INSTALL (OPTION N3)
 # ------------------------------------------------------------------------------
 function Invoke-WinGetOnlineSearch {
     Clear-Host
@@ -254,7 +254,7 @@ function Invoke-WinGetOnlineSearch {
                 } else {
                     Write-Host ""
                     Write-Host "[!] ERROR: Failed to install '$appName' automatically (Exit Code: $LASTEXITCODE)." -ForegroundColor Red
-                    Write-Host "    [GUIDE]: Please note down ID [$appId], return to Menu, and choose Option Y to input manually!" -ForegroundColor Yellow
+                    Write-Host "    [GUIDE]: Please note down ID [$appId], return to Menu, and choose Option N2 to input manually!" -ForegroundColor Yellow
                 }
                 Start-Sleep -Seconds 2
             }
@@ -599,7 +599,7 @@ function Show-PackageDirectoryMenu {
             $script:installedAppInventory = $null
         }
 
-        # 1. Quet danh sach thu muc con (Sub-folders) -> Danh so La Ma (I, II, III...)
+        # 1. Quet danh sach thu muc con (Sub-folders) -> Danh so La Ma (I, II, III... X...)
         $subFolders = @(Get-ChildItem -Path $TargetDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name)
         $romanLookup = @{}
 
@@ -650,20 +650,20 @@ function Show-PackageDirectoryMenu {
         Write-Host ""
         $statusDisplay = if ($script:checkInstalled) { "[ON - Scanned]" } else { "[OFF - Fast Mode]" }
         $statusColor   = if ($script:checkInstalled) { "Green" } else { "DarkGray" }
-        Write-Host "  X. Check Installed Status: " -NoNewline -ForegroundColor Cyan
+        Write-Host "  N1. Check Installed Status: " -NoNewline -ForegroundColor Cyan
         Write-Host "$statusDisplay" -ForegroundColor $statusColor
-        Write-Host "  Y. Input App ID Manually (Fallback for special apps)" -ForegroundColor Yellow
-        Write-Host "  Z. Other? (Search online repository)" -ForegroundColor Blue
+        Write-Host "  N2. Input App ID Manually (Fallback for special apps)" -ForegroundColor Yellow
+        Write-Host "  N3. Other? (Search online repository)" -ForegroundColor Blue
 
         if ($IsRoot) {
-            Write-Host "  0. Return to Main Menu" -ForegroundColor Gray
+            Write-Host "   0. Return to Main Menu" -ForegroundColor Gray
         } else {
-            Write-Host "  0. Back to Previous Menu" -ForegroundColor Gray
+            Write-Host "   0. Back to Previous Menu" -ForegroundColor Gray
         }
 
         Write-Host "--------------------------------------------------------------------------------------------------------" -ForegroundColor Cyan
         if ($subFolders.Count -gt 0) {
-            Write-Host "Tips: Enter Roman numerals (I, II...) to open Category folders, or numbers (1,3) to install apps." -ForegroundColor Gray
+            Write-Host "Tips: Enter Roman numerals (I, II... X) to open Category folders, or numbers (1,3) to install apps." -ForegroundColor Gray
         } else {
             Write-Host "Tips: Enter numbers separated by commas to install multiple items (e.g., 1,3)" -ForegroundColor Gray
         }
@@ -676,26 +676,26 @@ function Show-PackageDirectoryMenu {
         # Exit / Back
         if ($trimmedInput -eq '0') { break }
 
-        # Option X: Toggle Check Installed Status
-        if ($trimmedInput -ieq 'X') {
+        # Option N1: Toggle Check Installed Status
+        if ($trimmedInput -ieq 'N1') {
             $script:checkInstalled = -not $script:checkInstalled
             if ($script:checkInstalled) { $script:needCacheRefresh = $true }
             continue
         }
 
-        # Option Y: Manual App ID Input
-        if ($trimmedInput -ieq 'Y') {
+        # Option N2: Manual App ID Input
+        if ($trimmedInput -ieq 'N2') {
             Invoke-WinGetManualIdInstall
             continue
         }
 
-        # Option Z: Online Search
-        if ($trimmedInput -ieq 'Z') {
+        # Option N3: Online Search
+        if ($trimmedInput -ieq 'N3') {
             Invoke-WinGetOnlineSearch
             continue
         }
 
-        # Option Roman Numerals (I, II, III...): Open Sub-Folder Menu
+        # Option Roman Numerals (I, II, III... X...): Open Sub-Folder Menu
         $upperInput = $trimmedInput.ToUpperInvariant()
         if ($romanLookup.ContainsKey($upperInput)) {
             $selectedFolder = $romanLookup[$upperInput]
@@ -707,7 +707,7 @@ function Show-PackageDirectoryMenu {
         $selectedIndices = $trimmedInput -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+$' }
 
         if (-not $selectedIndices -or $selectedIndices.Count -eq 0) {
-            Write-Host "[!] Invalid selection. Please enter a valid number, Roman numeral (I, II...), X, Y, Z, or 0!" -ForegroundColor Red
+            Write-Host "[!] Invalid selection. Please enter a valid number, Roman numeral (I, II... X), N1-Nn, or 0!" -ForegroundColor Red
             Start-Sleep -Seconds 1
             continue
         }
