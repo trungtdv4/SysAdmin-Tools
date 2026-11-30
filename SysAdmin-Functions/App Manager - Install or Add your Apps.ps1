@@ -1,5 +1,5 @@
 # Module: Install your App.ps1
-# Description: Smart Package Installer with Fixed Absolute Path & Manual ID Fallback
+# Description: Smart Package Installer with Sub-Folder Roman Numeral Sub-Menus & Manual ID Fallback
 # Author     : Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.
 
 # Fix Working Directory Context to script's own directory
@@ -16,17 +16,47 @@ if (Test-Path $currentScriptDir) {
     Set-Location $currentScriptDir
 }
 
-Clear-Host
-Write-Host "========================================================================================================" -ForegroundColor Cyan
-Write-Host "                                  SMART PACKAGE & FEATURE INSTALLER                                     " -ForegroundColor Cyan
-Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-Write-Host "========================================================================================================" -ForegroundColor Cyan
-Write-Host ""
-
 # Auto-create WinGet folder if it does not exist
 if (-not (Test-Path $wingetDir)) {
     New-Item -Path $wingetDir -ItemType Directory -Force | Out-Null
+}
+
+# ------------------------------------------------------------------------------
+# HELPER 0: ROMAN NUMERAL CONVERTER FOR SUB-FOLDERS
+# ------------------------------------------------------------------------------
+function ConvertTo-RomanNumeral {
+    param (
+        [Parameter(Mandatory = $true)]
+        [int]$Number
+    )
+
+    if ($Number -le 0) { return "" }
+
+    $map = @(
+        @{ Value = 1000; Symbol = "M" },
+        @{ Value = 900;  Symbol = "CM" },
+        @{ Value = 500;  Symbol = "D" },
+        @{ Value = 400;  Symbol = "CD" },
+        @{ Value = 100;  Symbol = "C" },
+        @{ Value = 90;   Symbol = "XC" },
+        @{ Value = 50;   Symbol = "L" },
+        @{ Value = 40;   Symbol = "XL" },
+        @{ Value = 10;   Symbol = "X" },
+        @{ Value = 9;    Symbol = "IX" },
+        @{ Value = 5;    Symbol = "V" },
+        @{ Value = 4;    Symbol = "IV" },
+        @{ Value = 1;    Symbol = "I" }
+    )
+
+    $result = ""
+    $remaining = $Number
+    foreach ($entry in $map) {
+        while ($remaining -ge $entry.Value) {
+            $result += $entry.Symbol
+            $remaining -= $entry.Value
+        }
+    }
+    return $result
 }
 
 # ------------------------------------------------------------------------------
@@ -34,11 +64,11 @@ if (-not (Test-Path $wingetDir)) {
 # ------------------------------------------------------------------------------
 function Invoke-WinGetManualIdInstall {
     Clear-Host
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
-	Write-Host "                               INSTALL APPLICATION VIA MANUAL WINGET ID                                 " -ForegroundColor Cyan
-	Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-	Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
+    Write-Host "========================================================================================================" -ForegroundColor Cyan
+    Write-Host "                               INSTALL APPLICATION VIA MANUAL WINGET ID                                 " -ForegroundColor Cyan
+    Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
+    Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
+    Write-Host "========================================================================================================" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "Tips: Enter exact WinGet App ID (e.g., Google.Chrome, 9N4S39MXHM1T)" -ForegroundColor Gray
     
@@ -67,6 +97,7 @@ function Invoke-WinGetManualIdInstall {
         if ($LASTEXITCODE -eq 0) {
             Write-Host ""
             Write-Host "[V] Successfully installed package with ID: $cleanId" -ForegroundColor Green
+            $script:needCacheRefresh = $true
         } else {
             Write-Host ""
             Write-Host "[!] Installation failed or exited with error code: $LASTEXITCODE" -ForegroundColor Red
@@ -84,11 +115,11 @@ function Invoke-WinGetManualIdInstall {
 # ------------------------------------------------------------------------------
 function Invoke-WinGetOnlineSearch {
     Clear-Host
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
-	Write-Host "                              WINGET ONLINE REPOSITORY SEARCH & INSTALL                                 " -ForegroundColor Cyan
-	Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-	Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
+    Write-Host "========================================================================================================" -ForegroundColor Cyan
+    Write-Host "                              WINGET ONLINE REPOSITORY SEARCH & INSTALL                                 " -ForegroundColor Cyan
+    Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
+    Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
+    Write-Host "========================================================================================================" -ForegroundColor Cyan
     Write-Host ""
 
     $query = Read-Host "Enter software name to search online (or ENTER to cancel)"
@@ -219,6 +250,7 @@ function Invoke-WinGetOnlineSearch {
                 if ($LASTEXITCODE -eq 0) {
                     Write-Host ""
                     Write-Host "[V] Finished installation task for: $appName" -ForegroundColor Green
+                    $script:needCacheRefresh = $true
                 } else {
                     Write-Host ""
                     Write-Host "[!] ERROR: Failed to install '$appName' automatically (Exit Code: $LASTEXITCODE)." -ForegroundColor Red
@@ -242,15 +274,12 @@ function Invoke-WinGetOnlineSearch {
 function Get-WinGetInstalledIdHashSet {
     Write-Host "[+] Loading installed WinGet package IDs..." -ForegroundColor Yellow
 
-    # HashSet keeps exact, case-insensitive package-ID comparisons.
     $installedIds = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $tempExportPath = Join-Path $env:TEMP ("SysAdminTools-WinGetExport-{0}.json" -f ([guid]::NewGuid().ToString('N')))
 
     try {
         $wingetCommand = Get-Command winget.exe -ErrorAction SilentlyContinue
         if ($wingetCommand) {
-            # winget export writes a supported JSON format. Do not parse the
-            # human-readable "winget list" table, whose columns can shift.
             & $wingetCommand.Source export --output $tempExportPath --accept-source-agreements --disable-interactivity 2>$null | Out-Null
 
             if (Test-Path -LiteralPath $tempExportPath) {
@@ -275,8 +304,6 @@ function Get-WinGetInstalledIdHashSet {
         }
     }
 
-    # Keep the HashSet as a single object instead of letting PowerShell
-    # enumerate its elements into separate pipeline outputs.
     return ,$installedIds
 }
 
@@ -296,7 +323,6 @@ function Get-InstalledApplicationRegistryInventory {
         }
     )
 
-    # Click-to-Run's ProductReleaseIds distinguish Microsoft 365 from Office LTSC 2024.
     $officeConfigurationPaths = @(
         'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\ClickToRun\Configuration'
@@ -325,7 +351,6 @@ function Test-WinGetExactInstalledId {
     if ([string]::IsNullOrWhiteSpace($AppId)) { return $false }
 
     try {
-        # Query one exact ID and verify it as a complete token, never as a substring.
         $listOutput = & winget list --id $AppId --exact --accept-source-agreements --disable-interactivity 2>$null
         $idPattern = '(?i)(?<![A-Za-z0-9._+-])' + [regex]::Escape($AppId.Trim()) + '(?![A-Za-z0-9._+-])'
 
@@ -380,8 +405,6 @@ function Test-AppIsInstalledWinGetArray {
     $packageName = [string]$packageFile.BaseName
     $officeProductIds = (@($installedAppInventory.OfficeProductReleaseIds) -join ';')
 
-    # Microsoft 365 and the "Office 2024" menu entry currently share the same
-    # WinGet ID (Microsoft.Office), so use Click-to-Run product identity here.
     if ($appId -ieq 'Microsoft.Office' -and $packageName -match '(?i)^Microsoft\s+Office\s+2024\b') {
         if ($officeProductIds -match '(?i)2024') { return $true }
 
@@ -409,14 +432,12 @@ function Test-AppIsInstalledWinGetArray {
     }
 
     # 4. Query WinGet directly if export could not map this package.
-    #    This is slower than the cache, so it is used only for unresolved IDs.
     if (-not [string]::IsNullOrWhiteSpace($appId) -and
         (Test-WinGetExactInstalledId -AppId $appId)) {
         return $true
     }
 
-    # 5. Display-name fallback for apps installed outside WinGet or not mapped
-    #    to a source ID (notably Intel Driver & Support Assistant).
+    # 5. Display-name fallback
     if ($appId -ieq 'Intel.IntelDriverAndSupportAssistant') {
         foreach ($entry in @($installedAppInventory.Entries)) {
             if ([string]$entry.DisplayName -match '(?i)\bIntel\b.*(?:Driver\s*(?:&|and)\s*Support\s*Assistant|\bDSA\b)') {
@@ -433,7 +454,6 @@ function Test-AppIsInstalledWinGetArray {
 
             if ($installedNameKey -eq $packageNameKey) { return $true }
 
-            # Permit a version or locale suffix, but do not use broad substring matching.
             if ($installedNameKey.StartsWith($packageNameKey, [StringComparison]::OrdinalIgnoreCase)) {
                 $suffix = $installedNameKey.Substring($packageNameKey.Length)
                 if ($suffix -match '^(?:\d|x64|x86|32bit|64bit|enus|eng|update|version)') {
@@ -447,221 +467,282 @@ function Test-AppIsInstalledWinGetArray {
 }
 
 # ------------------------------------------------------------------------------
-# MAIN LOCAL MENU LOOP
-# ------------------------------------------------------------------------------	
-$checkInstalled = $false
+# HELPER 3: EXECUTE SELECTED LOCAL PACKAGE (.ps1 OR .txt)
+# ------------------------------------------------------------------------------
+function Invoke-PackageItemExecution {
+    param (
+        [Parameter(Mandatory = $true)]
+        [System.IO.FileInfo]$SelectedPackage,
+        [Parameter(Mandatory = $true)]
+        [int]$Index
+    )
 
-while ($true) {
-	Clear-Host
-	Write-Host "====================================================" -ForegroundColor Cyan
-	Write-Host "       SMART PACKAGE & FEATURE INSTALLER            " -ForegroundColor Cyan
-	Write-Host "  Copyright (c) 2026 Trung Nguyen. All Rights Reserved. " -ForegroundColor DarkGray
-	Write-Host "====================================================" -ForegroundColor Cyan
-	Write-Host ""
+    $appName = $SelectedPackage.BaseName
 
-	# Load the WinGet ID cache and registry inventory only when check switch is enabled.
-	if ($checkInstalled) {
-		$installedIdsSet = Get-WinGetInstalledIdHashSet
-		$installedAppInventory = Get-InstalledApplicationRegistryInventory
-		Write-Host ""
-	} else {
-		$installedIdsSet = $null
-		$installedAppInventory = $null
-	}
-
-	# Quet danh sach file .txt local
-	$packageFiles = Get-ChildItem -Path $wingetDir -Filter "*.*" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".txt" -or $_.Extension -eq ".ps1" } | Sort-Object Name
-
-	Write-Host "AVAILABLE LOCAL PACKAGES & CUSTOM INSTALLERS:" -ForegroundColor Yellow
-
-	if ($packageFiles -and $packageFiles.Count -gt 0) {
-		for ($i = 0; $i -lt $packageFiles.Count; $i++) {
-			$file = $packageFiles[$i]
-			$extTag = if ($file.Extension -eq ".ps1") { " [Custom Script]" } else { "" }
-			
-			if ($checkInstalled) {
-				# Prefer exact IDs from the cache; use exact WinGet/registry fallbacks when needed.
-				$isInstalled = Test-AppIsInstalledWinGetArray -packageFile $file -installedIdsSet $installedIdsSet -installedAppInventory $installedAppInventory
-
-				if ($isInstalled) {
-					Write-Host "  $($i + 1). $($file.BaseName)$extTag " -NoNewline -ForegroundColor Green
-					Write-Host "[Installed]" -ForegroundColor DarkGreen
-				} else {
-					Write-Host "  $($i + 1). $($file.BaseName)$extTag" -ForegroundColor White
-				}
-			} else {
-				Write-Host "  $($i + 1). $($file.BaseName)$extTag" -ForegroundColor White
-			}
-		}
-	}
-
-    $statusDisplay = if ($checkInstalled) { "[ON - Scanned]" } else { "[OFF - Fast Mode]" }
-    $statusColor   = if ($checkInstalled) { "Green" } else { "DarkGray" }
-    Write-Host "  X. Check Installed Status: " -NoNewline -ForegroundColor Cyan
-    Write-Host "$statusDisplay" -ForegroundColor $statusColor
-    Write-Host "  Y. Input App ID Manually (Fallback for special apps)" -ForegroundColor Yellow
-    Write-Host "  Z. Other? (Search online repository)" -ForegroundColor Blue
-    Write-Host "  0. Return to Main Menu" -ForegroundColor Gray
-    Write-Host "----------------------------------------------------" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "Tips: Enter numbers separated by commas to install multiple items (e.g., 1,3)" -ForegroundColor Gray
-    $selectionInput = Read-Host "Select an option or package number(s)"
+    Write-Host "====================================================" -ForegroundColor Cyan
+    Write-Host ">>> Processing Item [$Index]: $appName <<<" -ForegroundColor Cyan
+    Write-Host "====================================================" -ForegroundColor Cyan
 
-    if ([string]::IsNullOrWhiteSpace($selectionInput)) { continue }
-    if ($selectionInput.Trim() -eq '0') { break }
-
-    # Option X: Toggle Check Installed Status
-    if ($selectionInput.Trim() -ieq 'X') {
-        $checkInstalled = -not $checkInstalled
-        continue
-    }
-
-    # Option Y: Manual App ID Input
-    if ($selectionInput.Trim() -eq 'Y' -or $selectionInput.Trim() -eq 'y') {
-        Invoke-WinGetManualIdInstall
-        Clear-Host
-		Write-Host "========================================================================================================" -ForegroundColor Cyan
-		Write-Host "                                 SMART PACKAGE & FEATURE INSTALLER                                      " -ForegroundColor Cyan
-		Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-		Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-		Write-Host "========================================================================================================" -ForegroundColor Cyan
+    # --- BRANCH 1: CUSTOM POWERSHELL SCRIPT (.ps1) ---
+    if ($SelectedPackage.Extension -eq ".ps1") {
+        Write-Host "[+] Executing Custom Script Installer: $($SelectedPackage.Name)" -ForegroundColor Green
         Write-Host ""
-        continue
-    }
-
-    # Option Z: Online Search
-    if ($selectionInput.Trim() -eq 'Z' -or $selectionInput.Trim() -eq 'z') {
-        Invoke-WinGetOnlineSearch
-        Clear-Host
-		Write-Host "========================================================================================================" -ForegroundColor Cyan
-		Write-Host "                                 SMART PACKAGE & FEATURE INSTALLER                                      " -ForegroundColor Cyan
-		Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-		Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-		Write-Host "========================================================================================================" -ForegroundColor Cyan
+        & $SelectedPackage.FullName
         Write-Host ""
-        continue
+        Write-Host "[V] Finished Custom Script execution for: $appName" -ForegroundColor Green
+        $script:needCacheRefresh = $true
     }
+    # --- BRANCH 2: TEXT DEFINITION FILES (.txt) ---
+    else {
+        $cmdString = (Get-Content -Path $SelectedPackage.FullName -Raw).Trim()
 
-    $selectedIndices = $selectionInput -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+$' }
+        if ([string]::IsNullOrWhiteSpace($cmdString)) {
+            Write-Host "[!] Error: File '$($SelectedPackage.Name)' is empty!" -ForegroundColor Red
+            return
+        }
 
-    if (-not $selectedIndices -or $selectedIndices.Count -eq 0) {
-        Write-Host "[!] Invalid selection. Please try again!" -ForegroundColor Red
-        Start-Sleep -Seconds 1
-        Clear-Host
-        continue
-    }
-
-    foreach ($indexStr in $selectedIndices) {
-        $index = [int]$indexStr
-        if ($packageFiles -and $index -gt 0 -and $index -le $packageFiles.Count) {
-            $selectedPackage = $packageFiles[$index - 1]
-            $appName = $selectedPackage.BaseName
-
-            Write-Host ""
-            Write-Host "====================================================" -ForegroundColor Cyan
-            Write-Host ">>> Processing Item [$index]: $appName <<<" -ForegroundColor Cyan
-            Write-Host "====================================================" -ForegroundColor Cyan
-
-            # --- BRANCH 1: CUSTOM POWERSHELL SCRIPT (.ps1) ---
-            if ($selectedPackage.Extension -eq ".ps1") {
-                Write-Host "[+] Executing Custom Script Installer: $($selectedPackage.Name)" -ForegroundColor Green
-                Write-Host ""
-                & $selectedPackage.FullName
-                Write-Host ""
-                Write-Host "[V] Finished Custom Script execution for: $appName" -ForegroundColor Green
+        # Windows Feature Check
+        if ($cmdString -match 'Enable-WindowsOptionalFeature|DISM') {
+            $featureName = ""
+            if ($cmdString -match '-FeatureName\s+["'']?([^"''\s]+)["'']?') {
+                $featureName = $matches[1]
             }
-            # --- BRANCH 2: TEXT DEFINITION FILES (.txt) ---
-            else {
-                $cmdString = (Get-Content -Path $selectedPackage.FullName -Raw).Trim()
 
-                if ([string]::IsNullOrWhiteSpace($cmdString)) {
-                    Write-Host "[!] Error: File '$($selectedPackage.Name)' is empty!" -ForegroundColor Red
-                    continue
-                }
-
-                # Windows Feature Check
-                if ($cmdString -match 'Enable-WindowsOptionalFeature|DISM') {
-                    $featureName = ""
-                    if ($cmdString -match '-FeatureName\s+["'']?([^"''\s]+)["'']?') {
-                        $featureName = $matches[1]
-                    }
-
-                    $isInstalled = $false
-                    if (-not [string]::IsNullOrWhiteSpace($featureName)) {
-                        Write-Host "[+] Checking Windows Feature status for '$featureName'..." -ForegroundColor Yellow
-                        $featureStatus = Get-WindowsOptionalFeature -Online -FeatureName $featureName -ErrorAction SilentlyContinue
-                        if ($featureStatus -and $featureStatus.State -eq "Enabled") {
-                            $isInstalled = $true
-                        }
-                    }
-
-                    if ($isInstalled) {
-                        Write-Host "[!] WARNING: Windows Feature '$featureName' is ALREADY ENABLED!" -ForegroundColor Yellow
-                        Write-Host "    Skipping installation." -ForegroundColor DarkGray
-                    } else {
-                        Write-Host "[+] Enabling Windows Feature..." -ForegroundColor Green
-                        Write-Host "    Command: $cmdString" -ForegroundColor Gray
-                        Write-Host ""
-                        Invoke-Expression $cmdString
-                        Write-Host ""
-                        Write-Host "[V] Feature activation completed: $appName" -ForegroundColor Green
-                    }
-                } 
-                # WinGet Command Check
-                else {
-                    if ($cmdString -notmatch '--accept-package-agreements') { $cmdString += " --accept-package-agreements" }
-                    if ($cmdString -notmatch '--accept-source-agreements') { $cmdString += " --accept-source-agreements" }
-                    if ($cmdString -notmatch '--disable-interactivity') { $cmdString += " --disable-interactivity" }
-
-                    $appId = ""
-                    if ($cmdString -match '--id\s+["'']?([^"''\s]+)["'']?') { $appId = $matches[1] }
-
-                    $isInstalled = $false
-                    if (-not [string]::IsNullOrWhiteSpace($appId)) {
-                        Write-Host "[+] Checking if '$appName' (ID: $appId) is installed..." -ForegroundColor Yellow
-                        if (Test-WinGetExactInstalledId -AppId $appId) { $isInstalled = $true }
-                    }
-
-                    if ($isInstalled) {
-                        Write-Host "[!] WARNING: '$appName' is ALREADY INSTALLED on this system!" -ForegroundColor Yellow
-                        Write-Host "    Skipping installation." -ForegroundColor DarkGray
-                    } else {
-                        Write-Host "[+] Executing WinGet installation command..." -ForegroundColor Green
-                        Write-Host "    Command: $cmdString" -ForegroundColor Gray
-                        Write-Host ""
-                        
-                        Invoke-Expression $cmdString
-                        Start-Sleep -Seconds 2
-                        
-                        Write-Host ""
-                        Write-Host "[V] Finished installation task for: $appName" -ForegroundColor Green
-                    }
+            $isInstalled = $false
+            if (-not [string]::IsNullOrWhiteSpace($featureName)) {
+                Write-Host "[+] Checking Windows Feature status for '$featureName'..." -ForegroundColor Yellow
+                $featureStatus = Get-WindowsOptionalFeature -Online -FeatureName $featureName -ErrorAction SilentlyContinue
+                if ($featureStatus -and $featureStatus.State -eq "Enabled") {
+                    $isInstalled = $true
                 }
             }
-        } else {
-            Write-Host "[!] Option '$indexStr' is out of range. Skipped." -ForegroundColor Red
+
+            if ($isInstalled) {
+                Write-Host "[!] WARNING: Windows Feature '$featureName' is ALREADY ENABLED!" -ForegroundColor Yellow
+                Write-Host "    Skipping installation." -ForegroundColor DarkGray
+            } else {
+                Write-Host "[+] Enabling Windows Feature..." -ForegroundColor Green
+                Write-Host "    Command: $cmdString" -ForegroundColor Gray
+                Write-Host ""
+                Invoke-Expression $cmdString
+                Write-Host ""
+                Write-Host "[V] Feature activation completed: $appName" -ForegroundColor Green
+            }
+        } 
+        # WinGet Command Check
+        else {
+            if ($cmdString -notmatch '--accept-package-agreements') { $cmdString += " --accept-package-agreements" }
+            if ($cmdString -notmatch '--accept-source-agreements') { $cmdString += " --accept-source-agreements" }
+            if ($cmdString -notmatch '--disable-interactivity') { $cmdString += " --disable-interactivity" }
+
+            $appId = ""
+            if ($cmdString -match '--id\s+["'']?([^"''\s]+)["'']?') { $appId = $matches[1] }
+
+            $isInstalled = $false
+            if (-not [string]::IsNullOrWhiteSpace($appId)) {
+                Write-Host "[+] Checking if '$appName' (ID: $appId) is installed..." -ForegroundColor Yellow
+                if (Test-WinGetExactInstalledId -AppId $appId) { $isInstalled = $true }
+            }
+
+            if ($isInstalled) {
+                Write-Host "[!] WARNING: '$appName' is ALREADY INSTALLED on this system!" -ForegroundColor Yellow
+                Write-Host "    Skipping installation." -ForegroundColor DarkGray
+            } else {
+                Write-Host "[+] Executing WinGet installation command..." -ForegroundColor Green
+                Write-Host "    Command: $cmdString" -ForegroundColor Gray
+                Write-Host ""
+                
+                Invoke-Expression $cmdString
+                Start-Sleep -Seconds 2
+                
+                Write-Host ""
+                Write-Host "[V] Finished installation task for: $appName" -ForegroundColor Green
+                $script:needCacheRefresh = $true
+            }
         }
     }
-
-    Write-Host ""
-    Write-Host "====================================================" -ForegroundColor Green
-    Write-Host "[V] All selected tasks completed!" -ForegroundColor Green
-    Write-Host "====================================================" -ForegroundColor Green
-    Write-Host ""
-    Write-Host "Press ENTER to return..." -ForegroundColor Gray
-    Read-Host | Out-Null
-
-    Clear-Host
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
-	Write-Host "                                 SMART PACKAGE & FEATURE INSTALLER                                      " -ForegroundColor Cyan
-	Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
-	Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
-	Write-Host "========================================================================================================" -ForegroundColor Cyan
-    Write-Host ""
 }
 
 # ------------------------------------------------------------------------------
-# [FLAG: GLOBAL_ERROR_TRAP] - Giu man hinh dừng lai neu co loi bat ngo
+# HELPER 4: RECURSIVE DIRECTORY MENU LOOP (ROOT + SUB-FOLDERS)
+# ------------------------------------------------------------------------------
+function Show-PackageDirectoryMenu {
+    param (
+        [Parameter(Mandatory = $true)]
+        [string]$TargetDir,
+        [Parameter(Mandatory = $false)]
+        [string]$Breadcrumb = "WinGet",
+        [Parameter(Mandatory = $false)]
+        [bool]$IsRoot = $true
+    )
+
+    while ($true) {
+        Clear-Host
+        Write-Host "========================================================================================================" -ForegroundColor Cyan
+        Write-Host "                                  SMART PACKAGE & FEATURE INSTALLER                                     " -ForegroundColor Cyan
+        Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.   " -ForegroundColor DarkGray
+        Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
+        Write-Host "========================================================================================================" -ForegroundColor Cyan
+        Write-Host ""
+
+        # Load/Refresh WinGet ID cache & registry inventory only when Check Installed is ON
+        if ($script:checkInstalled) {
+            if ($null -eq $script:installedIdsSet -or $script:needCacheRefresh) {
+                $script:installedIdsSet = Get-WinGetInstalledIdHashSet
+                $script:installedAppInventory = Get-InstalledApplicationRegistryInventory
+                $script:needCacheRefresh = $false
+                Write-Host ""
+            }
+        } else {
+            $script:installedIdsSet = $null
+            $script:installedAppInventory = $null
+        }
+
+        # 1. Quet danh sach thu muc con (Sub-folders) -> Danh so La Ma (I, II, III...)
+        $subFolders = @(Get-ChildItem -Path $TargetDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name)
+        $romanLookup = @{}
+
+        if ($subFolders.Count -gt 0) {
+            Write-Host "CATEGORY SUB-MENUS [$Breadcrumb]:" -ForegroundColor Magenta
+            for ($f = 0; $f -lt $subFolders.Count; $f++) {
+                $romanKey = ConvertTo-RomanNumeral -Number ($f + 1)
+                $romanLookup[$romanKey] = $subFolders[$f]
+
+                $itemCount = @(Get-ChildItem -Path $subFolders[$f].FullName -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Extension -eq ".txt" -or $_.Extension -eq ".ps1" }).Count
+
+                Write-Host ("  {0,4}. {1} " -f $romanKey, $subFolders[$f].Name) -NoNewline -ForegroundColor Yellow
+                Write-Host "($itemCount items)" -ForegroundColor DarkGray
+            }
+            Write-Host ""
+        }
+
+        # 2. Quet danh sach file .txt va .ps1 trong thu muc hien tai -> Danh so thu tu 1, 2, 3...
+        $packageFiles = @(Get-ChildItem -Path $TargetDir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -eq ".txt" -or $_.Extension -eq ".ps1" } |
+            Sort-Object Name)
+
+        Write-Host "AVAILABLE PACKAGES & CUSTOM INSTALLERS [$Breadcrumb]:" -ForegroundColor Yellow
+
+        if ($packageFiles.Count -gt 0) {
+            for ($i = 0; $i -lt $packageFiles.Count; $i++) {
+                $file = $packageFiles[$i]
+                $extTag = if ($file.Extension -eq ".ps1") { " [Custom Script]" } else { "" }
+                
+                if ($script:checkInstalled) {
+                    $isInstalled = Test-AppIsInstalledWinGetArray -packageFile $file -installedIdsSet $script:installedIdsSet -installedAppInventory $script:installedAppInventory
+
+                    if ($isInstalled) {
+                        Write-Host "  $($i + 1). $($file.BaseName)$extTag " -NoNewline -ForegroundColor Green
+                        Write-Host "[Installed]" -ForegroundColor DarkGreen
+                    } else {
+                        Write-Host "  $($i + 1). $($file.BaseName)$extTag" -ForegroundColor White
+                    }
+                } else {
+                    Write-Host "  $($i + 1). $($file.BaseName)$extTag" -ForegroundColor White
+                }
+            }
+        } else {
+            Write-Host "  (No standalone package files in this folder)" -ForegroundColor DarkGray
+        }
+
+        Write-Host ""
+        $statusDisplay = if ($script:checkInstalled) { "[ON - Scanned]" } else { "[OFF - Fast Mode]" }
+        $statusColor   = if ($script:checkInstalled) { "Green" } else { "DarkGray" }
+        Write-Host "  X. Check Installed Status: " -NoNewline -ForegroundColor Cyan
+        Write-Host "$statusDisplay" -ForegroundColor $statusColor
+        Write-Host "  Y. Input App ID Manually (Fallback for special apps)" -ForegroundColor Yellow
+        Write-Host "  Z. Other? (Search online repository)" -ForegroundColor Blue
+
+        if ($IsRoot) {
+            Write-Host "  0. Return to Main Menu" -ForegroundColor Gray
+        } else {
+            Write-Host "  0. Back to Previous Menu" -ForegroundColor Gray
+        }
+
+        Write-Host "--------------------------------------------------------------------------------------------------------" -ForegroundColor Cyan
+        if ($subFolders.Count -gt 0) {
+            Write-Host "Tips: Enter Roman numerals (I, II...) to open Category folders, or numbers (1,3) to install apps." -ForegroundColor Gray
+        } else {
+            Write-Host "Tips: Enter numbers separated by commas to install multiple items (e.g., 1,3)" -ForegroundColor Gray
+        }
+
+        $selectionInput = Read-Host "Select an option, category, or package number(s)"
+        if ([string]::IsNullOrWhiteSpace($selectionInput)) { continue }
+
+        $trimmedInput = $selectionInput.Trim()
+
+        # Exit / Back
+        if ($trimmedInput -eq '0') { break }
+
+        # Option X: Toggle Check Installed Status
+        if ($trimmedInput -ieq 'X') {
+            $script:checkInstalled = -not $script:checkInstalled
+            if ($script:checkInstalled) { $script:needCacheRefresh = $true }
+            continue
+        }
+
+        # Option Y: Manual App ID Input
+        if ($trimmedInput -ieq 'Y') {
+            Invoke-WinGetManualIdInstall
+            continue
+        }
+
+        # Option Z: Online Search
+        if ($trimmedInput -ieq 'Z') {
+            Invoke-WinGetOnlineSearch
+            continue
+        }
+
+        # Option Roman Numerals (I, II, III...): Open Sub-Folder Menu
+        $upperInput = $trimmedInput.ToUpperInvariant()
+        if ($romanLookup.ContainsKey($upperInput)) {
+            $selectedFolder = $romanLookup[$upperInput]
+            Show-PackageDirectoryMenu -TargetDir $selectedFolder.FullName -Breadcrumb "$Breadcrumb > $($selectedFolder.Name)" -IsRoot $false
+            continue
+        }
+
+        # Option Numbers (1, 2, 3... or 1,3): Install Packages
+        $selectedIndices = $trimmedInput -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+$' }
+
+        if (-not $selectedIndices -or $selectedIndices.Count -eq 0) {
+            Write-Host "[!] Invalid selection. Please enter a valid number, Roman numeral (I, II...), X, Y, Z, or 0!" -ForegroundColor Red
+            Start-Sleep -Seconds 1
+            continue
+        }
+
+        foreach ($indexStr in $selectedIndices) {
+            $index = [int]$indexStr
+            if ($packageFiles.Count -gt 0 -and $index -gt 0 -and $index -le $packageFiles.Count) {
+                Invoke-PackageItemExecution -SelectedPackage $packageFiles[$index - 1] -Index $index
+            } else {
+                Write-Host "[!] Option '$indexStr' is out of range. Skipped." -ForegroundColor Red
+            }
+        }
+
+        Write-Host ""
+        Write-Host "====================================================" -ForegroundColor Green
+        Write-Host "[V] All selected tasks completed!" -ForegroundColor Green
+        Write-Host "====================================================" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Press ENTER to return..." -ForegroundColor Gray
+        Read-Host | Out-Null
+    }
+}
+
+# ------------------------------------------------------------------------------
+# MAIN ENTRY POINT
+# ------------------------------------------------------------------------------
+$script:checkInstalled = $false
+$script:installedIdsSet = $null
+$script:installedAppInventory = $null
+$script:needCacheRefresh = $false
+
+Show-PackageDirectoryMenu -TargetDir $wingetDir -Breadcrumb "WinGet" -IsRoot $true
+
+# ------------------------------------------------------------------------------
+# [FLAG: GLOBAL_ERROR_TRAP] - Giu man hinh dung lai neu co loi bat ngo
 # ------------------------------------------------------------------------------
 trap {
     Write-Host ""
