@@ -1,7 +1,7 @@
 <# :
 @cls
 @echo off
-title IP Manager (Set IP, Gateway, DNS, IPv6)
+title IP Manager (Set IP, Gateway, DNS, Multi-Gateway, IPv6)
 
 :: 1. Kiem tra va yeu cau quyen Administrator
 net session >nul 2>&1
@@ -60,7 +60,6 @@ function Test-ValidIPv4 {
 
 function Convert-MaskToPrefix {
     param ([string]$MaskInput)
-    # Neu nguoi dung nhap dang CIDR (VD: 24)
     if ($MaskInput -match '^\d{1,2}$') {
         $cidr = [int]$MaskInput
         if ($cidr -ge 1 -and $cidr -le 32) {
@@ -68,7 +67,6 @@ function Convert-MaskToPrefix {
         }
         return $null
     }
-    # Neu nguoi dung nhap dang Subnet Mask (VD: 255.255.255.0)
     if (Test-ValidIPv4 -IpString $MaskInput) {
         $octets = $MaskInput.Split('.')
         $binaryStr = ($octets | ForEach-Object { [Convert]::ToString([int]$_, 2).PadLeft(8, '0') }) -join ''
@@ -102,9 +100,17 @@ function Get-AdapterCurrentDetails {
     $currentPrefix = if ($ipv4Obj) { [int]$ipv4Obj.PrefixLength } else { 24 }
     $currentMask = if ($ipv4Obj) { Convert-PrefixToMask -PrefixLength $currentPrefix } else { "255.255.255.0" }
 
-    $routeObj = Get-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
-                Sort-Object RouteMetric | Select-Object -First 1
-    $currentGw = if ($routeObj) { $routeObj.NextHop } else { "" }
+    # Lay toan bo danh sach Default Gateway kem RouteMetric, sap xep theo do uu tien tang dan
+    $routeObjs = @(Get-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
+                   Sort-Object RouteMetric)
+    $currentGw = if ($routeObjs.Count -gt 0) { $routeObjs[0].NextHop } else { "" }
+    $gwList = @()
+    foreach ($r in $routeObjs) {
+        $gwList += [PSCustomObject]@{
+            NextHop     = $r.NextHop
+            RouteMetric = $r.RouteMetric
+        }
+    }
 
     $dnsObj = Get-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
     $currentDnsList = if ($dnsObj -and $dnsObj.ServerAddresses.Count -gt 0) { @($dnsObj.ServerAddresses) } else { @() }
@@ -118,6 +124,7 @@ function Get-AdapterCurrentDetails {
         Prefix      = $currentPrefix
         SubnetMask  = $currentMask
         Gateway     = $currentGw
+        GatewayList = $gwList
         DnsList     = $currentDnsList
         IPv6Enabled = $ipv6Enabled
     }
@@ -143,7 +150,12 @@ function Select-NetworkAdapter {
             $info = Get-AdapterCurrentDetails -InterfaceIndex $ad.ifIndex -AdapterName $ad.Name
             $statusColor = if ($ad.Status -eq 'Up') { 'Green' } else { 'DarkGray' }
             $ipDisplay = if ($info.IPAddress) { "$($info.IPAddress)/$($info.Prefix)" } else { "Chua co IP" }
-            $gwDisplay = if ($info.Gateway) { $info.Gateway } else { "Empty" }
+            
+            $gwDisplay = if ($info.GatewayList.Count -gt 0) {
+                ($info.GatewayList | ForEach-Object { "$($_.NextHop) (M:$($_.RouteMetric))" }) -join ", "
+            } else {
+                "Empty"
+            }
             $ipv6Text = if ($info.IPv6Enabled) { "Enable" } else { "Disable" }
 
             Write-Host (" [{0}] {1}" -f ($i + 1), $ad.Name) -ForegroundColor White -NoNewline
@@ -194,7 +206,7 @@ function Set-AdapterDHCP {
 }
 
 # ------------------------------------------------------------------------------
-# [FLAG: FUNC_SET_STATIC] - Chuc nang 2: Cau hinh IP tinh, Subnet, Gateway, DNS
+# [FLAG: FUNC_SET_STATIC] - Chuc nang 2: Cau hinh IP tinh, Subnet, Gateway, DNS (Giu nguyen logic cu)
 # ------------------------------------------------------------------------------
 function Set-AdapterStaticConfig {
     param ($Adapter)
@@ -296,25 +308,21 @@ function Set-AdapterStaticConfig {
         }
     }
 
-    # Kiem tra neu khong co thong so nao thay doi
     if (-not ($ipChanged -or $maskChanged -or $gwChanged -or $dnsChanged)) {
         Write-Host ""
         Write-Host "[!] Ban da bo qua tat ca thong so. Khong co thay doi nao duoc ap dung." -ForegroundColor Yellow
         return
     }
 
-    # Thuc thi ap dung cau hinh
     try {
         Write-Host ""
         Write-Host "[*] Dang ap dung cau hinh mang moi cho '$($Adapter.Name)'..." -ForegroundColor Cyan
 
-        # Truong hop chi doi Gateway ma card dang o che do Static -> chi can cap nhat Route (nhanh, khong mat IP)
         if (-not $ipChanged -and -not $maskChanged -and $gwChanged -and $current.DhcpMode -eq 'Disabled') {
             Remove-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -Confirm:$false -ErrorAction SilentlyContinue
             New-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -NextHop $finalGw | Out-Null
             Write-Host " [+] Da cap nhat Default Gateway moi: $finalGw" -ForegroundColor Green
         }
-        # Truong hop co doi IP/Subnet hoac chuyen tu DHCP sang co dinh Gateway
         elseif ($ipChanged -or $maskChanged -or ($gwChanged -and $current.DhcpMode -eq 'Enabled')) {
             Remove-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -Confirm:$false -ErrorAction SilentlyContinue
             Get-NetIPAddress -InterfaceIndex $Adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -332,7 +340,6 @@ function Set-AdapterStaticConfig {
             Write-Host " [+] Da thiet lap IPv4: $finalIp/$finalPrefix | Gateway: $finalGw" -ForegroundColor Green
         }
 
-        # Cap nhat DNS neu co thay doi
         if ($dnsChanged) {
             Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ServerAddresses $finalDns
             Write-Host " [+] Da cap nhat DNS Server: $($finalDns -join ', ')" -ForegroundColor Green
@@ -353,7 +360,229 @@ function Set-AdapterStaticConfig {
 }
 
 # ------------------------------------------------------------------------------
-# [FLAG: FUNC_TOGGLE_IPV6] - Chuc nang 3: Enable hoac Disable giao thuc IPv6 tren Card mang
+# [FLAG: FUNC_SET_GATEWAY_ONLY] - Chuc nang 3: Set Gateway only (Hybrid IP)
+# ------------------------------------------------------------------------------
+function Set-AdapterGatewayOnly {
+    param ($Adapter)
+    $current = Get-AdapterCurrentDetails -InterfaceIndex $Adapter.ifIndex -AdapterName $Adapter.Name
+
+    Write-Host ""
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host " SET GATEWAY ONLY (HYBRID IP - GIU NGUYEN CHE DO IP HIEN TAI):" -ForegroundColor Yellow
+    Write-Host " - Giu nguyen IPv4 & Subnet Mask hien tai (ke ca khi dang dung IP dong DHCP)." -ForegroundColor Gray
+    Write-Host " - Xoa toan bo Default Gateway cu va gan duy nhat 1 Default Gateway moi." -ForegroundColor Gray
+    Write-Host " - Nhan [Enter] de trong neu muon huy va quay lai." -ForegroundColor Gray
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host ""
+
+    $newGw = ""
+    while ($true) {
+        $dispGw = if ($current.Gateway) { $current.Gateway } else { "Empty" }
+        $inGw = (Read-Host "Nhap dia chi IPv4 Default Gateway moi [Hien tai: $dispGw]").Trim()
+        if ([string]::IsNullOrEmpty($inGw)) {
+            Write-Host "[!] Da huy thao tac thay doi Gateway." -ForegroundColor Yellow
+            return
+        }
+        if (Test-ValidIPv4 -IpString $inGw) {
+            $newGw = $inGw
+            break
+        }
+        Write-Host "[!] Dia chi IPv4 Gateway khong hop le. Vui long nhap lai!" -ForegroundColor Red
+    }
+
+    try {
+        Write-Host ""
+        Write-Host "[*] Dang cap nhat Default Gateway cho '$($Adapter.Name)'..." -ForegroundColor Cyan
+
+        # Xoa cac Default Gateway cu tren Card mang ma khong tat DHCP
+        Remove-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -Confirm:$false -ErrorAction SilentlyContinue
+
+        # Them Default Gateway moi
+        New-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -NextHop $newGw | Out-Null
+        Write-Host " [+] Da thiet lap Default Gateway moi: $newGw (Mode IP: $($current.DhcpMode))" -ForegroundColor Green
+
+        Write-Host "[*] Dang khoi dong lai Card mang ($($Adapter.Name)) de dong bo cau hinh..." -ForegroundColor Yellow
+        Restart-NetAdapter -Name $Adapter.Name -Confirm:$false
+        Clear-DnsClientCache
+
+        Write-Host ""
+        Write-Host "[OK] THAY DOI DEFAULT GATEWAY THANH CONG!" -ForegroundColor Green
+    }
+    catch {
+        Write-Host ""
+        Write-Host "[ERROR] Loi khi thay doi Gateway: $_" -ForegroundColor Red
+        Write-Host "Luu y: Kiem tra lai IP hien tai ($($current.IPAddress)) co cung lop mang voi Gateway ($newGw) hay khong." -ForegroundColor Yellow
+    }
+}
+
+# ------------------------------------------------------------------------------
+# [FLAG: FUNC_SET_DNS_ONLY] - Chuc nang 4: Set DNS only (Khong can thiep IP/Gateway)
+# ------------------------------------------------------------------------------
+function Set-AdapterDnsOnly {
+    param ($Adapter)
+    $current = Get-AdapterCurrentDetails -InterfaceIndex $Adapter.ifIndex -AdapterName $Adapter.Name
+
+    Write-Host ""
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host " SET DNS ONLY (CHI THAY DOI DNS SERVER):" -ForegroundColor Yellow
+    Write-Host " - Ho tro ca card dang dung DHCP (IP dong) lan Static (IP tinh)." -ForegroundColor Gray
+    Write-Host " - Nhap nhieu DNS cach nhau bang dau phay ',' (VD: 8.8.8.8, 1.1.1.1)." -ForegroundColor Gray
+    Write-Host " - Nhap 'auto' neu muon dua rieng DNS ve che do nhan tu dong." -ForegroundColor Gray
+    Write-Host " - Nhan [Enter] de trong neu muon huy thao tac." -ForegroundColor Gray
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host ""
+
+    $dispDns = if ($current.DnsList.Count -gt 0) { $current.DnsList -join ", " } else { "Auto / Empty" }
+    while ($true) {
+        $inDns = (Read-Host "Nhap DNS Server moi [Hien tai: $dispDns]").Trim()
+        if ([string]::IsNullOrEmpty($inDns)) {
+            Write-Host "[!] Da huy thao tac thay doi DNS." -ForegroundColor Yellow
+            return
+        }
+
+        if ($inDns -ieq 'auto') {
+            try {
+                Write-Host ""
+                Write-Host "[*] Dang dua DNS Server ve che do tu dong (Auto)..." -ForegroundColor Cyan
+                Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ResetServerAddresses
+                Clear-DnsClientCache
+                Write-Host "[OK] Da dat lai DNS tu dong thanh cong!" -ForegroundColor Green
+            }
+            catch {
+                Write-Host "[ERROR] Loi khi dat lai DNS tu dong: $_" -ForegroundColor Red
+            }
+            return
+        }
+
+        $rawList = $inDns.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
+        $allValid = $true
+        foreach ($d in $rawList) {
+            if (-not (Test-ValidIPv4 -IpString $d)) {
+                $allValid = $false
+                Write-Host "[!] DNS '$d' khong phai la IPv4 hop le!" -ForegroundColor Red
+                break
+            }
+        }
+
+        if ($allValid -and $rawList.Count -gt 0) {
+            try {
+                Write-Host ""
+                Write-Host "[*] Dang cap nhat DNS Server cho '$($Adapter.Name)'..." -ForegroundColor Cyan
+                Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ServerAddresses @($rawList)
+                Clear-DnsClientCache
+                Write-Host "[OK] Da cap nhat DNS Server thanh cong: $($rawList -join ', ')" -ForegroundColor Green
+            }
+            catch {
+                Write-Host "[ERROR] Loi khi cap nhat DNS Server: $_" -ForegroundColor Red
+            }
+            return
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------
+# [FLAG: FUNC_ADD_BACKUP_GATEWAY] - Chuc nang 5: Add Backup Gateway (Multi-Gateway)
+# ------------------------------------------------------------------------------
+function Add-AdapterBackupGateway {
+    param ($Adapter)
+    $current = Get-AdapterCurrentDetails -InterfaceIndex $Adapter.ifIndex -AdapterName $Adapter.Name
+
+    Write-Host ""
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host " HUONG DAN SO BO - ADD BACKUP GATEWAY (MULTI-GATEWAY):" -ForegroundColor Yellow
+    Write-Host " - Chuc nang nay them Default Gateway du phong ma KHONG xoa Gateway hien co." -ForegroundColor Gray
+    Write-Host " - Quy tac Metric (Chi so uu tien): So cang NHO thi do uu tien cang CAO." -ForegroundColor White
+    Write-Host "   + Gateway chinh (Primary) thuong co Metric thap (VD: 10 hoac 25)." -ForegroundColor Gray
+    Write-Host "   + Gateway du phong (Backup) nen dat Metric cao hon (VD: 50 hoac 100)." -ForegroundColor Gray
+    Write-Host "   + Khong dat trung Metric de tranh xung dot dinh tuyen bat doi xung." -ForegroundColor Gray
+    Write-Host " - Cu phap nhap: <IP_Gateway>:<Metric>  (VD: 192.168.1.2:50)" -ForegroundColor Cyan
+    Write-Host "   (Neu bo qua dau ':', he thong tu dong gan Metric = 50)." -ForegroundColor DarkGray
+    Write-Host "===================================================================================" -ForegroundColor DarkCyan
+    Write-Host ""
+
+    Write-Host "Danh sach Default Gateway hien tai tren Card '$($Adapter.Name)':" -ForegroundColor White
+    if ($current.GatewayList.Count -gt 0) {
+        foreach ($gwItem in $current.GatewayList) {
+            Write-Host "  - $($gwItem.NextHop)  [RouteMetric: $($gwItem.RouteMetric)]" -ForegroundColor Green
+        }
+    } else {
+        Write-Host "  (Chua co Default Gateway nao)" -ForegroundColor DarkGray
+    }
+    Write-Host ""
+
+    $targetGw = ""
+    $targetMetric = 50
+
+    while ($true) {
+        $inRaw = (Read-Host "Nhap Backup Gateway theo cu phap IP:Metric (Nhan Enter de huy)").Trim()
+        if ([string]::IsNullOrEmpty($inRaw)) {
+            Write-Host "[!] Da huy thao tac them Backup Gateway." -ForegroundColor Yellow
+            return
+        }
+
+        $parts = $inRaw.Split(':')
+        if ($parts.Count -gt 2) {
+            Write-Host "[!] Sai cu phap! Vui long nhap dung dinh dang IP:Metric (VD: 192.168.1.2:50)." -ForegroundColor Red
+            continue
+        }
+
+        $ipPart = $parts[0].Trim()
+        if (-not (Test-ValidIPv4 -IpString $ipPart)) {
+            Write-Host "[!] Dia chi IPv4 Gateway '$ipPart' khong hop le!" -ForegroundColor Red
+            continue
+        }
+
+        # Kiem tra trung lap Gateway da ton tai tren card mang
+        $isDuplicate = $false
+        foreach ($existing in $current.GatewayList) {
+            if ($existing.NextHop -eq $ipPart) {
+                $isDuplicate = $true
+                break
+            }
+        }
+        if ($isDuplicate) {
+            Write-Host "[!] Gateway '$ipPart' da ton tai tren Card mang nay. Vui long nhap IP khac!" -ForegroundColor Red
+            continue
+        }
+
+        if ($parts.Count -eq 2) {
+            $metricPart = $parts[1].Trim()
+            if ($metricPart -match '^\d+$' -and [int]$metricPart -ge 1 -and [int]$metricPart -le 9999) {
+                $targetMetric = [int]$metricPart
+            } else {
+                Write-Host "[!] Gia tri Metric phai la so nguyen tu 1 den 9999!" -ForegroundColor Red
+                continue
+            }
+        } else {
+            $targetMetric = 50
+            Write-Host "   -> Khong nhap Metric: Tu dong gan RouteMetric mac dinh = 50" -ForegroundColor DarkGray
+        }
+
+        $targetGw = $ipPart
+        break
+    }
+
+    try {
+        Write-Host ""
+        Write-Host "[*] Dang them Backup Gateway ($targetGw | Metric: $targetMetric)..." -ForegroundColor Cyan
+
+        New-NetRoute -InterfaceIndex $Adapter.ifIndex -DestinationPrefix "0.0.0.0/0" -NextHop $targetGw -RouteMetric $targetMetric | Out-Null
+        Clear-DnsClientCache
+
+        Write-Host ""
+        Write-Host "[OK] DA THEM BACKUP GATEWAY THANH CONG!" -ForegroundColor Green
+        Write-Host "  - Backup Gateway : $targetGw" -ForegroundColor Gray
+        Write-Host "  - RouteMetric    : $targetMetric" -ForegroundColor Gray
+    }
+    catch {
+        Write-Host ""
+        Write-Host "[ERROR] Loi khi them Backup Gateway: $_" -ForegroundColor Red
+        Write-Host "Luu y: Kiem tra lai IP Gateway co cung lop mang (Subnet) voi IP hien tai hay khong." -ForegroundColor Yellow
+    }
+}
+
+# ------------------------------------------------------------------------------
+# [FLAG: FUNC_TOGGLE_IPV6] - Chuc nang 6: Enable hoac Disable giao thuc IPv6 tren Card mang
 # ------------------------------------------------------------------------------
 function Set-AdapterIPv6State {
     param ($Adapter)
@@ -408,7 +637,21 @@ while ($true) {
         Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
         Write-Host " - Che do IP       : $($details.DhcpMode)" -ForegroundColor Gray
         Write-Host " - IPv4 / Subnet   : $($details.IPAddress) / $($details.SubnetMask) (/$($details.Prefix))" -ForegroundColor Gray
-        Write-Host " - Default Gateway : $(if ($details.Gateway) { $details.Gateway } else { 'Empty' })" -ForegroundColor Gray
+        
+        if ($details.GatewayList.Count -eq 0) {
+            Write-Host " - Default Gateway : Empty" -ForegroundColor Gray
+        } else {
+            for ($g = 0; $g -lt $details.GatewayList.Count; $g++) {
+                $gwObj = $details.GatewayList[$g]
+                $roleTag = if ($g -eq 0) { "[Primary]" } else { "[Backup]" }
+                if ($g -eq 0) {
+                    Write-Host (" - Default Gateway : {0,-15} (Metric: {1}) {2}" -f $gwObj.NextHop, $gwObj.RouteMetric, $roleTag) -ForegroundColor Gray
+                } else {
+                    Write-Host ("                     {0,-15} (Metric: {1}) {2}" -f $gwObj.NextHop, $gwObj.RouteMetric, $roleTag) -ForegroundColor DarkGray
+                }
+            }
+        }
+
         Write-Host " - DNS Server      : $dnsDisplay" -ForegroundColor Gray
         Write-Host " - Trang thai IPv6 : $ipv6Display" -ForegroundColor Gray
         Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
@@ -416,12 +659,15 @@ while ($true) {
         Write-Host "CHON CHUC NANG CAU HINH:" -ForegroundColor Yellow
         Write-Host " [1] Set IP dong (DHCP & DNS tu dong)" -ForegroundColor White
         Write-Host " [2] Set IP tinh (IP, Subnet Mask, Gateway, DNS - Nhan Enter de bo qua)" -ForegroundColor White
-        Write-Host " [3] Bat / Tat IPv6 (Enable / Disable IPv6)" -ForegroundColor White
-        Write-Host " [4] Chon lai Card mang khac" -ForegroundColor Cyan
+        Write-Host " [3] Set Gateway only (Hybrid IP - Giu che do IP, chi doi 1 Gateway)" -ForegroundColor Cyan
+        Write-Host " [4] Set DNS only (Chi sua DNS, khong can thiep IP/Gateway)" -ForegroundColor Cyan
+        Write-Host " [5] Add Backup Gateway (Multi-Gateway - Cu phap IP:Metric)" -ForegroundColor Cyan
+        Write-Host " [6] Bat / Tat IPv6 (Enable / Disable IPv6)" -ForegroundColor White
+        Write-Host " [7] Chon lai Card mang khac" -ForegroundColor Gray
         Write-Host " [0] Thoat chuong trinh" -ForegroundColor DarkYellow
         Write-Host ""
 
-        $menuChoice = (Read-Host "Nhap lua chon cua ban (0 - 4)").Trim()
+        $menuChoice = (Read-Host "Nhap lua chon cua ban (0 - 7)").Trim()
 
         switch ($menuChoice) {
             '1' {
@@ -435,11 +681,26 @@ while ($true) {
                 Read-Host "Nhan Enter de tiep tuc..." | Out-Null
             }
             '3' {
-                Set-AdapterIPv6State -Adapter $selectedAdapter
+                Set-AdapterGatewayOnly -Adapter $selectedAdapter
                 Write-Host ""
                 Read-Host "Nhan Enter de tiep tuc..." | Out-Null
             }
             '4' {
+                Set-AdapterDnsOnly -Adapter $selectedAdapter
+                Write-Host ""
+                Read-Host "Nhan Enter de tiep tuc..." | Out-Null
+            }
+            '5' {
+                Add-AdapterBackupGateway -Adapter $selectedAdapter
+                Write-Host ""
+                Read-Host "Nhan Enter de tiep tuc..." | Out-Null
+            }
+            '6' {
+                Set-AdapterIPv6State -Adapter $selectedAdapter
+                Write-Host ""
+                Read-Host "Nhan Enter de tiep tuc..." | Out-Null
+            }
+            '7' {
                 break
             }
             '0' {
@@ -453,6 +714,6 @@ while ($true) {
             }
         }
 
-        if ($menuChoice -eq '4') { break }
+        if ($menuChoice -eq '7') { break }
     }
 }
