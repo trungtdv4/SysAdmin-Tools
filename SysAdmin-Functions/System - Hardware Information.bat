@@ -30,10 +30,10 @@ exit /b
 # =========================================================
 # LÕI POWERSHELL CỦA BẠN BẮT ĐẦU TỪ ĐÂY
 # =========================================================
-
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 # Module File: SysAdmin-Functions/System Hardware Information.ps1
-# Description: Fetches detailed CPU, RAM, Disk, VGA, and Network/Wi-Fi specifications
+# Description: Fetches detailed CPU, RAM, Disk, VGA, and Active Network/Public IP specifications
 
 Clear-Host
 Write-Host "========================================================================================================" -ForegroundColor Cyan
@@ -42,7 +42,7 @@ Write-Host "  Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.
 Write-Host "                      Licensed under the GNU General Public License v3.0 (GPLv3).                       " -ForegroundColor DarkGray
 Write-Host "========================================================================================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "[+] Fetching hardware specifications, please wait..." -ForegroundColor Yellow
+Write-Host "[+] Fetching hardware specifications & network status, please wait..." -ForegroundColor Yellow
 
 # ------------------------------------------------------------------------------
 # [FLAG: DETECT_OS_INFO] - Phat hien He dieu hanh, Ban Build & Kien truc Chip
@@ -53,16 +53,12 @@ function Get-OSDetailedInformation {
     try {
         $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
         
-        # 1. Lay ten He dieu hanh
         $osName = $os.Caption.Replace("Microsoft ", "").Trim()
-        
-        # 2. Lay Kien truc OS (x64 / x86 / ARM64)
         $osArch = $os.OSArchitecture
         if ([string]::IsNullOrWhiteSpace($osArch)) {
             $osArch = $env:PROCESSOR_ARCHITECTURE
         }
 
-        # 3. Tra cuu Ban Build va DisplayVersion (e.g. 22H2, 23H2, 24H2, 26H2)
         $buildNumber = $os.BuildNumber
         $displayVersion = "N/A"
         
@@ -76,7 +72,6 @@ function Get-OSDetailedInformation {
             }
         }
 
-        # Format chuoi hien thi
         Write-Host "  - Operating System : $osName" -ForegroundColor White
         Write-Host "  - Version / Build  : $displayVersion (Build $buildNumber)" -ForegroundColor White
         Write-Host "  - Architecture     : $osArch" -ForegroundColor White
@@ -85,6 +80,99 @@ function Get-OSDetailedInformation {
     }
 }
 
+# ------------------------------------------------------------------------------
+# [FLAG: HELPER_NETWORK_UTILS] - Cac ham ho tro lay chi tiet IP, Gateway, DNS, IPv6 & Public IP
+# ------------------------------------------------------------------------------
+function Convert-PrefixToMask {
+    param ([int]$PrefixLength)
+    if ($PrefixLength -lt 0 -or $PrefixLength -gt 32) { return "" }
+    $binaryStr = ('1' * $PrefixLength).PadRight(32, '0')
+    $octets = for ($i = 0; $i -lt 32; $i += 8) {
+        [Convert]::ToInt32($binaryStr.Substring($i, 8), 2)
+    }
+    return ($octets -join '.')
+}
+
+function Get-AdapterCurrentDetails {
+    param ([int]$InterfaceIndex, [string]$AdapterName)
+
+    $ipInterface = Get-NetIPInterface -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $dhcpMode = if ($ipInterface) { $ipInterface.Dhcp } else { "Unknown" }
+
+    $ipv4Obj = Get-NetIPAddress -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+               Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
+
+    $currentIp = if ($ipv4Obj) { $ipv4Obj.IPAddress } else { "" }
+    $currentPrefix = if ($ipv4Obj) { [int]$ipv4Obj.PrefixLength } else { 24 }
+    $currentMask = if ($ipv4Obj) { Convert-PrefixToMask -PrefixLength $currentPrefix } else { "255.255.255.0" }
+
+    $routeObjs = @(Get-NetRoute -InterfaceIndex $InterfaceIndex -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
+                   Sort-Object RouteMetric)
+    $gwList = @()
+    foreach ($r in $routeObjs) {
+        $gwList += [PSCustomObject]@{
+            NextHop     = $r.NextHop
+            RouteMetric = $r.RouteMetric
+        }
+    }
+
+    $dnsObj = Get-DnsClientServerAddress -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $currentDnsList = if ($dnsObj -and $dnsObj.ServerAddresses.Count -gt 0) { @($dnsObj.ServerAddresses) } else { @() }
+
+    $ipv6Binding = Get-NetAdapterBinding -Name $AdapterName -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
+    $ipv6Enabled = if ($ipv6Binding) { $ipv6Binding.Enabled } else { $false }
+
+    return [PSCustomObject]@{
+        DhcpMode    = $dhcpMode
+        IPAddress   = $currentIp
+        Prefix      = $currentPrefix
+        SubnetMask  = $currentMask
+        GatewayList = $gwList
+        DnsList     = $currentDnsList
+        IPv6Enabled = $ipv6Enabled
+    }
+}
+
+function Get-PublicNetworkInfo {
+    # Uu tien nguon 1: ip-api.com (nhanh, tra ve day du IP + ISP + Quoc gia)
+    try {
+        $res = Invoke-RestMethod -Uri "http://ip-api.com/json/?fields=status,query,isp,org,city,country" -TimeoutSec 3 -ErrorAction Stop
+        if ($res.status -eq "success") {
+            $ispName = if ($res.isp) { $res.isp } else { $res.org }
+            $loc = if ($res.city -and $res.country) { "$($res.city), $($res.country)" } else { $res.country }
+            return [PSCustomObject]@{
+                IsOnline = $true
+                PublicIP = $res.query
+                ISP      = $ispName
+                Location = $loc
+            }
+        }
+    } catch {}
+
+    # Nguon du phong 2: ipinfo.io (neu nguon 1 bi chan hoac timeout)
+    try {
+        $res2 = Invoke-RestMethod -Uri "https://ipinfo.io/json" -TimeoutSec 3 -ErrorAction Stop
+        if ($res2.ip) {
+            return [PSCustomObject]@{
+                IsOnline = $true
+                PublicIP = $res2.ip
+                ISP      = $res2.org
+                Location = "$($res2.city), $($res2.country)"
+            }
+        }
+    } catch {}
+
+    return [PSCustomObject]@{
+        IsOnline = $false
+        PublicIP = "Offline / No Internet"
+        ISP      = "N/A"
+        Location = "N/A"
+    }
+}
+
+# ------------------------------------------------------------------------------
+# [FLAG: FETCH_HARDWARE_SPECS] - Thu thap thong tin phan cung he thong
+# ------------------------------------------------------------------------------
 # Model & Serial
 $computerSystem = Get-CimInstance -ClassName Win32_ComputerSystem
 $bios = Get-CimInstance -ClassName Win32_BIOS
@@ -106,12 +194,14 @@ $disks = Get-CimInstance -ClassName Win32_DiskDrive
 # VGA
 $gpus = Get-CimInstance -ClassName Win32_VideoController
 
-# Network
-$netAdapters = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Up" -or $_.PhysicalMediaType -match "802.11|Native 802.11|Ethernet" }
+# Network: Chi loc cac Card mang dang hoat dong (Status = Up)
+$activeAdapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Up" } | Sort-Object -Property Name)
 $wifiInterfaces = netsh wlan show interfaces 2>$null
+$publicNetInfo = Get-PublicNetworkInfo
 
-# Display Output
-
+# ------------------------------------------------------------------------------
+# [FLAG: DISPLAY_HARDWARE_REPORT] - Hien thi bao cao phan cung & cau hinh mang
+# ------------------------------------------------------------------------------
 Write-Host "====================================================" -ForegroundColor DarkGray
 
 # Goi ham lay thong tin OS
@@ -147,15 +237,59 @@ foreach ($gpu in $gpus) {
 }
 
 Write-Host ""
-Write-Host " 7. NETWORK ADAPTERS & WI-FI SUPPORTS" -ForegroundColor Yellow
-foreach ($net in $netAdapters) {
-    Write-Host "  - Adapter Name   : $($net.InterfaceDescription)" -ForegroundColor White
-    Write-Host "    Link Speed     : $($net.LinkSpeed)" -ForegroundColor Gray
+Write-Host " 7. ACTIVE NETWORK ADAPTERS, PUBLIC IP & WI-FI SUPPORTS" -ForegroundColor Yellow
+
+# Hien thi thong tin Public IP & ISP truoc
+if ($publicNetInfo.IsOnline) {
+    Write-Host "  [WAN / INTERNET CONNECTION]" -ForegroundColor Cyan
+    Write-Host "  - Public IPv4    : $($publicNetInfo.PublicIP)" -ForegroundColor Green
+    Write-Host "  - ISP / Provider : $($publicNetInfo.ISP)" -ForegroundColor White
+    Write-Host "  - Location       : $($publicNetInfo.Location)" -ForegroundColor Gray
+    Write-Host ""
+} else {
+    Write-Host "  [WAN / INTERNET CONNECTION]" -ForegroundColor DarkGray
+    Write-Host "  - Internet Status: Offline (Khong co ket noi Internet)" -ForegroundColor Red
+    Write-Host ""
+}
+
+# Hien thi chi tiet tung Card mang dang Up
+if ($activeAdapters.Count -eq 0) {
+    Write-Host "  [!] Khong co Card mang nao dang hoat dong (Up)!" -ForegroundColor Red
+} else {
+    foreach ($net in $activeAdapters) {
+        $netInfo = Get-AdapterCurrentDetails -InterfaceIndex $net.ifIndex -AdapterName $net.Name
+        $ipDisplay = if ($netInfo.IPAddress) { "$($netInfo.IPAddress) / $($netInfo.SubnetMask) (/$($netInfo.Prefix))" } else { "Chua cap IP (Empty)" }
+        $dnsDisplay = if ($netInfo.DnsList.Count -gt 0) { $netInfo.DnsList -join ", " } else { "Auto / Empty" }
+        $ipv6Display = if ($netInfo.IPv6Enabled) { "Enabled" } else { "Disabled" }
+
+        Write-Host "  - Adapter        : $($net.Name) - $($net.InterfaceDescription)" -ForegroundColor White
+        Write-Host "    Status / Speed : $($net.Status) ($($net.LinkSpeed)) | MAC: $($net.MacAddress)" -ForegroundColor Green
+        Write-Host "    IP Mode        : $($netInfo.DhcpMode)" -ForegroundColor Gray
+        Write-Host "    IPv4 / Subnet  : $ipDisplay" -ForegroundColor Gray
+
+        if ($netInfo.GatewayList.Count -eq 0) {
+            Write-Host "    Default GW     : Empty" -ForegroundColor Gray
+        } else {
+            for ($g = 0; $g -lt $netInfo.GatewayList.Count; $g++) {
+                $gwObj = $netInfo.GatewayList[$g]
+                $roleTag = if ($g -eq 0) { "[Primary]" } else { "[Backup]" }
+                if ($g -eq 0) {
+                    Write-Host ("    Default GW     : {0,-15} (Metric: {1}) {2}" -f $gwObj.NextHop, $gwObj.RouteMetric, $roleTag) -ForegroundColor Gray
+                } else {
+                    Write-Host ("                     {0,-15} (Metric: {1}) {2}" -f $gwObj.NextHop, $gwObj.RouteMetric, $roleTag) -ForegroundColor DarkGray
+                }
+            }
+        }
+
+        Write-Host "    DNS Server     : $dnsDisplay" -ForegroundColor Gray
+        Write-Host "    IPv6 Status    : $ipv6Display" -ForegroundColor Gray
+        Write-Host ""
+    }
 }
 
 if ($wifiInterfaces -match "Radio types supported|Các loại đài phát được hỗ trợ") {
     $wifiTypes = ($wifiInterfaces | Select-String -Pattern "Radio types supported|Các loại đài phát được hỗ trợ").Line.Split(":")[-1].Trim()
-    Write-Host "  - Wi-Fi Standards : $wifiTypes" -ForegroundColor Green
+    Write-Host "  - Wi-Fi Standards: $wifiTypes" -ForegroundColor Green
 }
 Write-Host "====================================================" -ForegroundColor DarkGray
 

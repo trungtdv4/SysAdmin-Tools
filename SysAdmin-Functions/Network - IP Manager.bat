@@ -130,12 +130,55 @@ function Get-AdapterCurrentDetails {
     }
 }
 
+function Get-PublicNetworkInfo {
+    try {
+        $res = Invoke-RestMethod -Uri "http://ip-api.com/json/?fields=status,query,isp,org,city,country" -TimeoutSec 3 -ErrorAction Stop
+        if ($res.status -eq "success") {
+            $ispName = if ($res.isp) { $res.isp } else { $res.org }
+            $loc = if ($res.city -and $res.country) { "$($res.city), $($res.country)" } else { $res.country }
+            return [PSCustomObject]@{
+                IsOnline = $true
+                PublicIP = $res.query
+                ISP      = $ispName
+                Location = $loc
+            }
+        }
+    } catch {}
+
+    try {
+        $res2 = Invoke-RestMethod -Uri "https://ipinfo.io/json" -TimeoutSec 3 -ErrorAction Stop
+        if ($res2.ip) {
+            return [PSCustomObject]@{
+                IsOnline = $true
+                PublicIP = $res2.ip
+                ISP      = $res2.org
+                Location = "$($res2.city), $($res2.country)"
+            }
+        }
+    } catch {}
+
+    return [PSCustomObject]@{
+        IsOnline = $false
+        PublicIP = "Offline / No Internet"
+        ISP      = "N/A"
+        Location = "N/A"
+    }
+}
+
 # ------------------------------------------------------------------------------
 # [FLAG: SELECT_NETWORK_ADAPTER] - Quet danh sach Card mang va cho phep chon
 # ------------------------------------------------------------------------------
 function Select-NetworkAdapter {
     while ($true) {
         Show-Banner
+        $wanInfo = Get-PublicNetworkInfo
+        if ($wanInfo.IsOnline) {
+            Write-Host (" [WAN] Public IP: {0} | ISP: {1} ({2})" -f $wanInfo.PublicIP, $wanInfo.ISP, $wanInfo.Location) -ForegroundColor Green
+        } else {
+            Write-Host " [WAN] Internet Status: Offline (Khong co ket noi Internet)" -ForegroundColor DarkGray
+        }
+        Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
+		
         Write-Host "[*] Dang quet danh sach Card mang tren he thong..." -ForegroundColor Cyan
         Write-Host ""
 
@@ -632,9 +675,17 @@ while ($true) {
         $details = Get-AdapterCurrentDetails -InterfaceIndex $selectedAdapter.ifIndex -AdapterName $selectedAdapter.Name
         $dnsDisplay = if ($details.DnsList.Count -gt 0) { $details.DnsList -join ", " } else { "Auto / Empty" }
         $ipv6Display = if ($details.IPv6Enabled) { "Bat (Enabled)" } else { "Tat (Disabled)" }
-
-        Write-Host "CARD MANG DANG CHON: $($selectedAdapter.Name) ($($selectedAdapter.InterfaceDescription))" -ForegroundColor Green
+		$wanInfo = Get-PublicNetworkInfo
+        $wanDisplay = if ($wanInfo.IsOnline) { "$($wanInfo.PublicIP) | ISP: $($wanInfo.ISP)" } else { "Offline / No Internet" }
+		
+		Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
+        Write-Host " - Public IP (WAN) : $wanDisplay" -ForegroundColor Cyan		
         Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
+		Write-Host ""
+		
+		Write-Host "-----------------------------------------------------------------------------------" -ForegroundColor DarkGray
+        Write-Host "CARD MANG DANG CHON: $($selectedAdapter.Name) ($($selectedAdapter.InterfaceDescription))" -ForegroundColor Green	
+		Write-Host " - Trang thai IPv6 : $ipv6Display" -ForegroundColor Gray
         Write-Host " - Che do IP       : $($details.DhcpMode)" -ForegroundColor Gray
         Write-Host " - IPv4 / Subnet   : $($details.IPAddress) / $($details.SubnetMask) (/$($details.Prefix))" -ForegroundColor Gray
         
