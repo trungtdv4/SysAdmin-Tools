@@ -1,1 +1,1 @@
-winget install --id GiorgioTani.PeaZip -e
+winget install --id Giorgiotani.Peazip -e
