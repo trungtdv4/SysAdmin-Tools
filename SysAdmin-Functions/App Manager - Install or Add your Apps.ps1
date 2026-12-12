@@ -5,7 +5,7 @@
 # Fix Working Directory Context to script's own directory
 $currentScriptDir = $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($currentScriptDir)) {
-    $currentScriptDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App\SysAdmin-Functions"
+    $currentScriptDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools\SysAdmin-Functions"
 }
 
 # Absolute Path to WinGet directory

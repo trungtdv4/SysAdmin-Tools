@@ -6,7 +6,7 @@ $githubUser = "trungtdv4"   # Thay Username GitHub của anh
 $githubRepo = "SysAdmin-Tools"         # Thay Tên Repository của anh
 $branch     = "main"
 
-$installDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App"
+$installDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools"
 $zipPath    = Join-Path $env:TEMP "sysadmin-tools.zip"
 $zipUrl     = "https://github.com/$githubUser/$githubRepo/archive/refs/heads/$branch.zip"
 
