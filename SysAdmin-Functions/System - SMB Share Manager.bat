@@ -39,11 +39,11 @@ try {
 } catch {}
 
 # ------------------------------------------------------------------------------
-# [FLAG: LOAD_EXTERNAL_RESOURCE] - Load SysAdmin-Resources\Fix-SMB.ps1
+# [FLAG: LOAD_EXTERNAL_RESOURCE] - Load SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1
 # ------------------------------------------------------------------------------
 $OriginDir    = if ($env:ORIGIN_DIR) { $env:ORIGIN_DIR.TrimEnd('\') } else { $PSScriptRoot }
 $ParentRoot   = Split-Path -Parent $OriginDir
-$ResourceLib  = Join-Path $ParentRoot "SysAdmin-Resources\Fix-SMB.ps1"
+$ResourceLib  = Join-Path $ParentRoot "SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1"
 $LibLoaded    = $false
 
 if (Test-Path $ResourceLib) {
@@ -304,7 +304,7 @@ function Start-ASTSmbMenu {
                     Invoke-FixSmbShareSuite
                 } else {
                     Write-Host "[!] Error: Resource library not found at '$ResourceLib'." -ForegroundColor Red
-                    Write-Host "    Please ensure 'SysAdmin-Resources\Fix-SMB.ps1' exists in the parent directory." -ForegroundColor Yellow
+                    Write-Host "    Please ensure 'SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1' exists in the parent directory." -ForegroundColor Yellow
                 }
                 Write-Host ""
                 Read-Host "Press Enter to continue..."
