@@ -51,7 +51,7 @@ while ($true) {
         Write-Host ""
         Write-Host "[+] Cleaning up application directory in AppData..." -ForegroundColor Yellow
         
-        $appDataDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools"
+        $appDataDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App"
         if (Test-Path $appDataDir) {
             Remove-Item -Path $appDataDir -Recurse -Force -ErrorAction SilentlyContinue
         }

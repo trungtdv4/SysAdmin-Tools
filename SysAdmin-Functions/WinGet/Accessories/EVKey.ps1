@@ -10,7 +10,7 @@ $sourceDir = Join-Path $PSScriptRoot "..\..\SysAdmin-Resources\EVKey"
 
 # Step 2: Fallback lookup for AppData execution environment
 if (-not (Test-Path $sourceDir)) {
-    $sourceDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools\SysAdmin-Resources\EVKey"
+    $sourceDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App\SysAdmin-Resources\EVKey"
 }
 
 $destDir = "C:\EVKey"
