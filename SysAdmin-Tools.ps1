@@ -51,7 +51,7 @@ while ($true) {
         Write-Host ""
         Write-Host "[+] Cleaning up application directory in AppData..." -ForegroundColor Yellow
         
-        $appDataDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App"
+        $appDataDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools"
         if (Test-Path $appDataDir) {
             Remove-Item -Path $appDataDir -Recurse -Force -ErrorAction SilentlyContinue
         }
@@ -87,9 +87,12 @@ while ($true) {
                     $psContent = ($allLines[$psStartIdx..($allLines.Count - 1)]) -join "`r`n"
                     $tmpFile   = [System.IO.Path]::Combine($env:TEMP, "sat_hybrid_$([System.IO.Path]::GetRandomFileName()).ps1")
                     Set-Content -Path $tmpFile -Value $psContent -Encoding UTF8 -Force
+                    $prevOriginDir = $env:ORIGIN_DIR
+                    $env:ORIGIN_DIR = Split-Path -Parent $selectedScript
                     try {
                         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmpFile
                     } finally {
+                        $env:ORIGIN_DIR = $prevOriginDir
                         Remove-Item -Path $tmpFile -Force -ErrorAction SilentlyContinue
                     }
                 } else {

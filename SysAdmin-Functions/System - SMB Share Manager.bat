@@ -45,9 +45,10 @@ $OriginDir  = if ($env:ORIGIN_DIR) { $env:ORIGIN_DIR.TrimEnd('\') } else { $PSSc
 $ParentRoot = Split-Path -Parent $OriginDir
 
 $CandidatePaths = @(
-    (Join-Path $ParentRoot "SysAdmin-Resources\Fix-SMB.ps1"),                    # 1. Chay truc tiep trong SysAdmin-Tools\SysAdmin-Functions\
-    (Join-Path $ParentRoot "SystemAdmin-Tools\SysAdmin-Resources\Fix-SMB.ps1"),  # 2. Chay qua irm / Bootstrapper o thu muc cha ngoai
-    (Join-Path $OriginDir  "SysAdmin-Resources\Fix-SMB.ps1")                     # 3. Du phong neu dat cung cap thu muc goc
+    (Join-Path $ParentRoot "SysAdmin-Resources\Fix-SMB.ps1"),                     # 1. Chay truc tiep trong SysAdmin-Tools\SysAdmin-Functions\
+    (Join-Path $ParentRoot "SysAdmin-Tools\SysAdmin-Resources\Fix-SMB.ps1"),       # 2. Chay qua irm / Bootstrapper o thu muc cha ngoai
+    (Join-Path $env:LOCALAPPDATA "SysAdmin-Tools\SysAdmin-Resources\Fix-SMB.ps1"), # 3. Du phong duong dan AppData Local
+    (Join-Path $OriginDir  "SysAdmin-Resources\Fix-SMB.ps1")                       # 4. Du phong neu dat cung cap thu muc goc
 )
 
 $ResourceLib = $CandidatePaths | Where-Object { Test-Path $_ } | Select-Object -First 1

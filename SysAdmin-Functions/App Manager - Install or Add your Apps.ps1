@@ -1,11 +1,11 @@
-# Module: Install your App.ps1
+﻿# Module: Install your App.ps1
 # Description: Smart Package Installer with Sub-Folder Roman Numeral Sub-Menus
 # Author     : Copyright (c) 2026 Trung Nguyen (82429801+trungtdv4@users.noreply.github.com). All rights reserved.
 
 # Fix Working Directory Context to script's own directory
 $currentScriptDir = $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($currentScriptDir)) {
-    $currentScriptDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools-App\SysAdmin-Functions"
+    $currentScriptDir = Join-Path $env:LOCALAPPDATA "SysAdmin-Tools\SysAdmin-Functions"
 }
 
 # Absolute Path to WinGet directory
