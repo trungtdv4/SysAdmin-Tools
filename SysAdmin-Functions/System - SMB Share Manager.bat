@@ -39,16 +39,25 @@ try {
 } catch {}
 
 # ------------------------------------------------------------------------------
-# [FLAG: LOAD_EXTERNAL_RESOURCE] - Load SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1
+# [FLAG: LOAD_EXTERNAL_RESOURCE] - Auto-resolve Fix-SMB.ps1 (Local & irm/Bootstrapper)
 # ------------------------------------------------------------------------------
-$OriginDir    = if ($env:ORIGIN_DIR) { $env:ORIGIN_DIR.TrimEnd('\') } else { $PSScriptRoot }
-$ParentRoot   = Split-Path -Parent $OriginDir
-$ResourceLib  = Join-Path $ParentRoot "SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1"
-$LibLoaded    = $false
+$OriginDir  = if ($env:ORIGIN_DIR) { $env:ORIGIN_DIR.TrimEnd('\') } else { $PSScriptRoot }
+$ParentRoot = Split-Path -Parent $OriginDir
 
-if (Test-Path $ResourceLib) {
+$CandidatePaths = @(
+    (Join-Path $ParentRoot "SysAdmin-Resources\Fix-SMB.ps1"),                    # 1. Chay truc tiep trong SysAdmin-Tools\SysAdmin-Functions\
+    (Join-Path $ParentRoot "SystemAdmin-Tools\SysAdmin-Resources\Fix-SMB.ps1"),  # 2. Chay qua irm / Bootstrapper o thu muc cha ngoai
+    (Join-Path $OriginDir  "SysAdmin-Resources\Fix-SMB.ps1")                     # 3. Du phong neu dat cung cap thu muc goc
+)
+
+$ResourceLib = $CandidatePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+$LibLoaded   = $false
+
+if ($ResourceLib) {
     . $ResourceLib
     $LibLoaded = $true
+} else {
+    $ResourceLib = $CandidatePaths[0]
 }
 
 # ------------------------------------------------------------------------------
@@ -304,7 +313,7 @@ function Start-ASTSmbMenu {
                     Invoke-FixSmbShareSuite
                 } else {
                     Write-Host "[!] Error: Resource library not found at '$ResourceLib'." -ForegroundColor Red
-                    Write-Host "    Please ensure 'SysAdmin-Tools-App\SysAdmin-Resources\Fix-SMB.ps1' exists in the parent directory." -ForegroundColor Yellow
+                    Write-Host "    Please ensure 'SysAdmin-Tools\SysAdmin-Resources\Fix-SMB.ps1' exists in the parent directory." -ForegroundColor Yellow
                 }
                 Write-Host ""
                 Read-Host "Press Enter to continue..."
