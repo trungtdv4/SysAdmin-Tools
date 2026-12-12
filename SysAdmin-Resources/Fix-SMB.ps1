@@ -51,8 +51,11 @@ function Set-NetworkProfileToPrivate {
             }
         }
 
-        # Ensure File and Printer Sharing (SMB-In) firewall rules are enabled for Private profile
-        Enable-NetFirewallRule -DisplayGroup "File and Printer Sharing" -Profile Private -ErrorAction SilentlyContinue | Out-Null
+        # Filter Firewall rules by DisplayGroup and Private/Any profile, then enable them
+        Get-NetFirewallRule -DisplayGroup "File and Printer Sharing" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Profile -band [Microsoft.PowerShell.Cmdletization.GeneratedTypes.NetSecurity.Profile]::Private -or $_.Profile -eq "Any" } |
+            Enable-NetFirewallRule -ErrorAction SilentlyContinue
+
         Write-Host "  [V] Verified 'File and Printer Sharing' Firewall rules are enabled for Private profile." -ForegroundColor Green
     } catch {
         Write-Host "  [!] Failed to update Network Profile / Firewall: $_" -ForegroundColor Red
