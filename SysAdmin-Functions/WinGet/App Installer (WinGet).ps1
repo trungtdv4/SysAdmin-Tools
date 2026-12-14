@@ -101,6 +101,32 @@ function Install-AppxDependencySafe {
     }
 }
 
+function Save-FileFastWithTimeout {
+    param (
+        [Parameter(Mandatory = $true)]
+        [string]$Url,
+        [Parameter(Mandatory = $true)]
+        [string]$OutFile
+    )
+
+    $curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curlCmd) {
+        & $curlCmd.Source -L --fail --connect-timeout 20 --max-time 180 --progress-bar -o $OutFile $Url
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $OutFile)) {
+            throw "curl.exe failed to download '$Url' (exit code: $LASTEXITCODE)."
+        }
+        return
+    }
+
+    $webClient = New-Object System.Net.WebClient
+    try {
+        $webClient.Headers.Add("User-Agent", "SysAdmin-Tools-AppInstaller")
+        $webClient.DownloadFile($Url, $OutFile)
+    } finally {
+        $webClient.Dispose()
+    }
+}
+
 function Install-WinGetFromGitHubRelease {
     param (
         [Parameter(Mandatory = $true)]
@@ -109,10 +135,11 @@ function Install-WinGetFromGitHubRelease {
         [string]$TempDir
     )
 
-    Write-Host "[+] Method 1: Fetching latest App Installer (WinGet) release from GitHub..." -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "[+] Method 2 (Fallback): Fetching latest App Installer (WinGet) release from GitHub..." -ForegroundColor Yellow
 
     $releaseApi = "https://api.github.com/repos/microsoft/winget-cli/releases/latest"
-    $release = Invoke-RestMethod -Uri $releaseApi -Headers @{ "User-Agent" = "SysAdmin-Tools-AppInstaller" } -UseBasicParsing -ErrorAction Stop
+    $release = Invoke-RestMethod -Uri $releaseApi -Headers @{ "User-Agent" = "SysAdmin-Tools-AppInstaller" } -TimeoutSec 30 -UseBasicParsing -ErrorAction Stop
 
     $msixBundle = $release.assets | Where-Object { $_.name -eq "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" } | Select-Object -First 1
     $depsZip    = $release.assets | Where-Object { $_.name -eq "DesktopAppInstaller_Dependencies.zip" } | Select-Object -First 1
@@ -130,14 +157,14 @@ function Install-WinGetFromGitHubRelease {
     $licensePath = if ($licenseXml) { Join-Path $TempDir $licenseXml.name } else { $null }
 
     Write-Host "[+] Downloading $($msixBundle.name)..." -ForegroundColor Yellow
-    Invoke-WebRequest -Uri $msixBundle.browser_download_url -OutFile $bundlePath -UseBasicParsing -ErrorAction Stop
+    Save-FileFastWithTimeout -Url $msixBundle.browser_download_url -OutFile $bundlePath
 
     Write-Host "[+] Downloading $($depsZip.name)..." -ForegroundColor Yellow
-    Invoke-WebRequest -Uri $depsZip.browser_download_url -OutFile $depsZipPath -UseBasicParsing -ErrorAction Stop
+    Save-FileFastWithTimeout -Url $depsZip.browser_download_url -OutFile $depsZipPath
 
     if ($licenseXml) {
         Write-Host "[+] Downloading $($licenseXml.name)..." -ForegroundColor Yellow
-        Invoke-WebRequest -Uri $licenseXml.browser_download_url -OutFile $licensePath -UseBasicParsing -ErrorAction Stop
+        Save-FileFastWithTimeout -Url $licenseXml.browser_download_url -OutFile $licensePath
     }
 
     Write-Host "[+] Extracting dependencies for architecture [$ArchTag]..." -ForegroundColor Yellow
@@ -167,14 +194,14 @@ function Install-WinGetFromGitHubRelease {
     $appxInstalled = $false
     try {
         if ($depPaths.Count -gt 0) {
-            Add-AppxPackage -Path $bundlePath -DependencyPath $depPaths -ForceApplicationShutdown -ErrorAction Stop
+            Add-AppxPackage -Path $bundlePath -DependencyPath $depPaths -ForceApplicationShutdown -ForceUpdateFromAnyVersion -ErrorAction Stop
         } else {
-            Add-AppxPackage -Path $bundlePath -ForceApplicationShutdown -ErrorAction Stop
+            Add-AppxPackage -Path $bundlePath -ForceApplicationShutdown -ForceUpdateFromAnyVersion -ErrorAction Stop
         }
         $appxInstalled = $true
     } catch {
         Write-Host "    [!] Retrying Add-AppxPackage without -DependencyPath..." -ForegroundColor DarkYellow
-        Add-AppxPackage -Path $bundlePath -ForceApplicationShutdown -ErrorAction Stop
+        Add-AppxPackage -Path $bundlePath -ForceApplicationShutdown -ForceUpdateFromAnyVersion -ErrorAction Stop
         $appxInstalled = $true
     }
 
@@ -204,8 +231,7 @@ function Install-WinGetFromGitHubRelease {
 }
 
 function Install-WinGetViaPowerShellModule {
-    Write-Host ""
-    Write-Host "[+] Method 2 (Fallback): Installing via Microsoft.WinGet.Client module..." -ForegroundColor Yellow
+    Write-Host "[+] Method 1: Installing via Microsoft.WinGet.Client module..." -ForegroundColor Yellow
 
     if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
         Write-Host "    Installing NuGet PackageProvider..." -ForegroundColor Gray
@@ -280,19 +306,19 @@ function Invoke-AppInstallerSetup {
 
         $installSucceeded = $false
         try {
-            Install-WinGetFromGitHubRelease -ArchTag $archTag -TempDir $tempDir
+            Install-WinGetViaPowerShellModule
             $installSucceeded = $true
         } catch {
-            Write-Host "[!] Method 1 (GitHub direct install) failed: $($_.Exception.Message)" -ForegroundColor Red
+            Write-Host "[!] Method 1 (Microsoft.WinGet.Client) failed: $($_.Exception.Message)" -ForegroundColor Red
         }
 
         $verifiedWinGet = Get-WorkingWinGetCommand
         if (-not $verifiedWinGet) {
             try {
-                Install-WinGetViaPowerShellModule
+                Install-WinGetFromGitHubRelease -ArchTag $archTag -TempDir $tempDir
                 $installSucceeded = $true
             } catch {
-                Write-Host "[!] Method 2 (Microsoft.WinGet.Client) failed: $($_.Exception.Message)" -ForegroundColor Red
+                Write-Host "[!] Method 2 (GitHub direct install) failed: $($_.Exception.Message)" -ForegroundColor Red
             }
             $verifiedWinGet = Get-WorkingWinGetCommand
         }
