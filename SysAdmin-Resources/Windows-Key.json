@@ -1,0 +1,84 @@
+{
+  "Windows 11 / 10 Pro": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "W269N-WFGWX-YVC9B-4J6C9-T83GX"
+    },
+    {
+      "Label": "Generic Retail (Upgrade Home -> Pro)",
+      "Key": "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+    }
+  ],
+  "Windows 11 / 10 Pro for Workstations": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "NRG8B-VKK3Q-CXVCJ-9G2XF-6Q84J"
+    },
+    {
+      "Label": "Generic Retail (Upgrade)",
+      "Key": "DXG7C-N36C4-C4HTG-X4T3X-2YV77"
+    }
+  ],
+  "Windows 11 / 10 Enterprise": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "NPPR9-FWDCX-D2C8J-H872K-2YT43"
+    },
+    {
+      "Label": "Generic Retail (Upgrade)",
+      "Key": "XGVPP-NMH47-7TTHJ-W3FW7-8HV2C"
+    }
+  ],
+  "Windows 11 / 10 Enterprise LTSC 2021 / 2019": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "M7XTQ-FN8P6-TTKYV-9D4CC-J462D"
+    }
+  ],
+  "Windows 11 / 10 Education": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
+    }
+  ],
+  "Windows Server 2025 Standard": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "TVRH6-WHNXV-R9WG3-9XRFY-MY832"
+    }
+  ],
+  "Windows Server 2025 Datacenter": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "D764K-2NDRG-47T6Q-P8T8W-YP6DF"
+    }
+  ],
+  "Windows Server 2022 Standard": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "VDYBN-27WPP-V4HQT-9VMD4-VMK7H"
+    },
+    {
+      "Label": "GVLK (Evaluation Convert Key)",
+      "Key": "N69G4-B89J2-4G8F4-WWYCC-J464C"
+    }
+  ],
+  "Windows Server 2022 Datacenter": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "WX4NM-KYWYW-QJJR4-XV3QB-6VM33"
+    }
+  ],
+  "Windows Server 2019 Standard": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "N69G4-B89J2-4G8F4-WWYCC-J464C"
+    }
+  ],
+  "Windows Server 2019 Datacenter": [
+    {
+      "Label": "GVLK (KMS Client - Official)",
+      "Key": "WMDGN-G9PQG-XVVXX-R3X43-63DFG"
+    }
+  ]
+}

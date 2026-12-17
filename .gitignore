@@ -1,0 +1,13 @@
+# Bảo mật: Không đẩy danh sách máy chủ & mật khẩu LAN nội bộ lên GitHub
+SysAdmin-Resources/Windows-License-LAN.json
+
+# Các file log kiểm toán xuất ra trong quá trình sử dụng
+*.log
+License-Audit-*.txt
+License-Audit-*.csv
+
+# File tạm của hệ điều hành & Editor
+Thumbs.db
+.DS_Store
+*.tmp
+.vscode/
