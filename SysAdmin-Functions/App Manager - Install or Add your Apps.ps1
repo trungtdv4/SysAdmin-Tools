@@ -383,8 +383,9 @@ function Test-AppIsInstalledWinGetArray {
 
     if ($packageFile.Extension -eq ".ps1") { return $false }
 
-    $cmdString = (Get-Content -Path $packageFile.FullName -Raw -ErrorAction SilentlyContinue).Trim()
-    if ([string]::IsNullOrWhiteSpace($cmdString)) { return $false }
+    $rawContent = Get-Content -LiteralPath $packageFile.FullName -Raw -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($rawContent)) { return $false }
+    $cmdString = $rawContent.Trim()
 
     # 1. Windows Optional Features (DISM)
     if ($cmdString -match 'Enable-WindowsOptionalFeature|DISM') {
@@ -495,12 +496,12 @@ function Invoke-PackageItemExecution {
     }
     # --- BRANCH 2: TEXT DEFINITION FILES (.txt) ---
     else {
-        $cmdString = (Get-Content -Path $SelectedPackage.FullName -Raw).Trim()
-
-        if ([string]::IsNullOrWhiteSpace($cmdString)) {
+        $rawContent = Get-Content -LiteralPath $SelectedPackage.FullName -Raw -ErrorAction SilentlyContinue
+        if ([string]::IsNullOrWhiteSpace($rawContent)) {
             Write-Host "[!] Error: File '$($SelectedPackage.Name)' is empty!" -ForegroundColor Red
             return
         }
+        $cmdString = $rawContent.Trim()
 
         # Windows Feature Check
         if ($cmdString -match 'Enable-WindowsOptionalFeature|DISM') {
